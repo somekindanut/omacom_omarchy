@@ -1,5 +1,5 @@
 import QtQuick
-import qs.Commons
+import "../Commons"
 
 // Item-based surface with Omarchy border specs. Its color/radius/border
 // subset is Rectangle-like, but it is not a Rectangle: plugins using
