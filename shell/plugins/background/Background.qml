@@ -330,6 +330,11 @@ Item {
       Util.execArgv(["omarchy-shell", "shell", "summon", "omarchy.image-picker", payload])
   }
 
+  function desktopDoubleClick(button) {
+    if (button === "left") openSelector()
+    else if (button === "right") openThemeSwitcher()
+  }
+
   Process {
     id: sizeProbe
     property string path: ""
@@ -384,6 +389,11 @@ Item {
 
   ShellIpc {
     target: "background"
+
+    function desktopDoubleClick(button: string): string {
+      root.desktopDoubleClick(button)
+      return "ok"
+    }
 
     function refresh(): void {
       root.refreshBackground()
@@ -667,8 +677,7 @@ Item {
     anchors.fill: parent
     acceptedButtons: Qt.LeftButton | Qt.RightButton
     onDoubleClicked: function(mouse) {
-      if (mouse.button === Qt.RightButton) service.openThemeSwitcher()
-      else service.openSelector()
+      service.desktopDoubleClick(mouse.button === Qt.RightButton ? "right" : "left")
       mouse.accepted = true
     }
 
