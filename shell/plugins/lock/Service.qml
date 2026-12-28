@@ -5,6 +5,7 @@ import Quickshell.Services.Pam
 import Quickshell.Wayland
 import qs.Commons
 import qs.Commons as Commons
+import qs.Ui
 import "FingerprintModel.js" as FingerprintModel
 
 Item {
@@ -659,6 +660,16 @@ Item {
         onSubmitPassword: function(password) { root.submitPassword(password) }
         onClearFailureRequested: root.failureMessage = ""
         onWakeRequested: root.wakeForInput()
+      }
+
+      OsdCard {
+        id: lockOsd
+        objectName: "lockOsdCard"
+        anchors.horizontalCenter: parent.horizontalCenter
+        anchors.bottom: parent.bottom
+        anchors.bottomMargin: Style.space(67)
+        shown: Commons.OsdState.opened && Commons.OsdState.sessionLocked
+        visible: shown
       }
 
     }
