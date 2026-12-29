@@ -1136,6 +1136,9 @@
   "install.ai.cli.amp": {
     "label": "Amp"
   },
+  "install.ai.cli.vibe": {
+    "label": "Mistral Vibe"
+  },
   "install.ai.cli.antigravity": {
     "label": "Antigravity"
   },
@@ -1469,6 +1472,9 @@
   },
   "remove.ai.cli.amp": {
     "label": "Amp"
+  },
+  "remove.ai.cli.vibe": {
+    "label": "Mistral Vibe"
   },
   "remove.ai.cli.antigravity": {
     "label": "Antigravity"
