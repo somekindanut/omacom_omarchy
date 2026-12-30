@@ -548,3 +548,16 @@ func TestStreamLines(t *testing.T) {
 		t.Error(out.String())
 	}
 }
+
+func TestNonFiniteNumbers(t *testing.T) {
+	for _, bad := range []string{"nan", "inf", "-inf"} {
+		_, err := commandOf("move", []string{"--", bad, "0"})
+		refused(t, err, 2, "not a number")
+		c, err := commandOf("screenshot", []string{"--scale", bad})
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = c.screenshot()
+		refused(t, err, 2, "--scale")
+	}
+}
