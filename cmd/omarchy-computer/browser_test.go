@@ -35,7 +35,25 @@ func TestKey(t *testing.T) {
 
 func TestWebAddress(t *testing.T) {
 	for said, want := range map[string]string{"example.com/a": "https://example.com/a", "localhost:3000": "http://localhost:3000", "about:blank": "about:blank",
-		"ftp://example.com": "", "two words": "", "": ""} {
+		"HTTPS://example.com/a":      "HTTPS://example.com/a",
+		"localhost:3000/100%":        "http://localhost:3000/100%",
+		"127.0.0.1:3000/#50%":        "http://127.0.0.1:3000/#50%",
+		"127.0.0.10:3000":            "http://127.0.0.10:3000",
+		"127.1:3000":                 "http://127.1:3000",
+		"127.0.0.999":                "https://127.0.0.999",
+		"127.0b1":                    "https://127.0b1",
+		"0x7f000001":                 "http://0x7f000001",
+		"LOCALHOST.:3000":            "http://LOCALHOST.:3000",
+		"localhost%2e:3000":          "http://localhost%2e:3000",
+		"localhost。:3000":            "http://localhost。:3000",
+		"ｌｏｃａｌｈｏｓｔ:3000":             "http://ｌｏｃａｌｈｏｓｔ:3000",
+		"localhost%2eexample.com":    "https://localhost%2eexample.com",
+		"[::1]:3000":                 "http://[::1]:3000",
+		"localhost:3000@example.com": "https://localhost:3000@example.com",
+		`example.com\@localhost`:     `https://example.com\@localhost`,
+		"localhost.example.com":      "https://localhost.example.com",
+		"127.0.0.100.example.com":    "https://127.0.0.100.example.com",
+		"ftp://example.com":          "", "two words": "", "": ""} {
 		if got, err := webAddress(said); got != want || (err != nil) != (want == "") {
 			t.Errorf("%q: got %q, %v", said, got, err)
 		}

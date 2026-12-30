@@ -9,14 +9,19 @@ import (
 	_ "image/jpeg"
 	_ "image/png"
 	"io"
+	"net/netip"
+	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
 
 	"omarchy-computer/rx"
+
+	"golang.org/x/text/width"
 )
 
 var (
@@ -78,7 +83,7 @@ var secretLabel = rx.New(`(?i)pass(word|wd|phrase|code|key)|\bpin\b|secret|\botp
 var webAddress = func(said string) (string, error) {
 	said = strings.TrimSpace(said)
 	for _, scheme := range []string{"http://", "https://", "about:", "file://", "data:"} {
-		if strings.HasPrefix(said, scheme) {
+		if len(said) >= len(scheme) && strings.EqualFold(said[:len(scheme)], scheme) {
 			return said, nil
 		}
 	}
@@ -88,10 +93,53 @@ var webAddress = func(said string) (string, error) {
 	if scheme, _, found := strings.Cut(said, "://"); found {
 		return "", usage("%s addresses are not opened: use http or https", scheme)
 	}
-	if strings.HasPrefix(said, "localhost") || strings.HasPrefix(said, "127.0.0.1") {
+	// Chromium treats backslashes as path separators in web addresses.
+	authority := said
+	if i := strings.IndexAny(said, `/\?#`); i >= 0 {
+		authority = said[:i]
+	}
+	// Split before decoding so an escaped delimiter can't change which host we check.
+	hostPort := authority[strings.LastIndexByte(authority, '@')+1:]
+	host, err := url.PathUnescape((&url.URL{Host: hostPort}).Hostname())
+	host = strings.ReplaceAll(width.Fold.String(host), "。", ".")
+	if err == nil && loopbackHost(strings.TrimSuffix(host, ".")) {
 		return "http://" + said, nil
 	}
 	return "https://" + said, nil
+}
+
+func loopbackHost(host string) bool {
+	if strings.EqualFold(host, "localhost") {
+		return true
+	}
+	if strings.Contains(host, ":") {
+		ip, err := netip.ParseAddr(host)
+		return err == nil && ip == netip.IPv6Loopback()
+	}
+	// Chromium accepts short IPv4 addresses such as 127.1. The last part fills the remaining bytes.
+	parts := strings.Split(host, ".")
+	if len(parts) > 4 {
+		return false
+	}
+	var address uint64
+	for i, part := range parts {
+		bits := 8
+		if i == len(parts)-1 {
+			bits = 32 - 8*i
+		}
+		base := 10
+		if strings.HasPrefix(part, "0x") || strings.HasPrefix(part, "0X") {
+			base, part = 16, part[2:]
+		} else if strings.HasPrefix(part, "0") {
+			base = 8
+		}
+		n, err := strconv.ParseUint(part, base, bits)
+		if err != nil {
+			return false
+		}
+		address = address<<bits | n
+	}
+	return address>>24 == 127
 }
 
 // caller is who runs commands: a person or an agent one at a time, or a pilot many.
