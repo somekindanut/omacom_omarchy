@@ -610,6 +610,9 @@
   "trigger.tests.disk-speedtest": {
     "label": "Disk"
   },
+  "trigger.lab-controls": {
+    "label": "Lab Controls"
+  },
   "setup.keyboard": {
     "label": "Keyboard"
   },
@@ -982,6 +985,10 @@
   },
   "install.aur": {
     "label": "AUR"
+  },
+  "install.lab": {
+    "label": "Lab",
+    "description": "Disposable Omarchy KVM for development and PoCs"
   },
   "install.preinstalls": {
     "label": "Preinstalls"
@@ -1382,6 +1389,9 @@
   },
   "remove.windows": {
     "label": "Windows"
+  },
+  "remove.lab": {
+    "label": "Lab"
   },
   "remove.preinstalls": {
     "label": "Preinstalls"
