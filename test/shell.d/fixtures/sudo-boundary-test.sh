@@ -54,6 +54,9 @@ mkdir -p "$SUDO_TEST_ROOT/default/i18n/en"
 cp "$ROOT/default/i18n/en/cli.json" "$SUDO_TEST_ROOT/default/i18n/en/"
 cp "$ROOT/default/i18n/plural.jq" "$ROOT/default/i18n/locales.json" "$SUDO_TEST_ROOT/default/i18n/"
 
+# Never probe the host's boot loader during a simulated update.
+ln -s /usr/bin/true "$SUDO_TEST_ROOT/bin/omarchy-boot-backend"
+
 # Channel changes ask for the platform. x86 unless a test says otherwise, so no
 # test reads the host's hardware.
 cat >"$SUDO_TEST_ROOT/bin/omarchy-hw-platform" <<'STUB'
