@@ -98,7 +98,7 @@ import urllib.error
 from unittest.mock import MagicMock, patch
 
 from omarchy_voice.confirmation import Confirmation, accepts_answer, display_command
-from omarchy_voice.audio import AudioDucker, AudioPlayer, normalize_utterance_pcm, parse_sink_inputs, pcm_rms, resolve_hardware_sink
+from omarchy_voice.audio import AudioDucker, AudioPlayer, is_headphone_output, normalize_utterance_pcm, parse_sink_inputs, pcm_rms, resolve_hardware_sink
 from omarchy_voice.brain import (
   BrainUnavailable,
   DefaultAgentBrain,
@@ -1255,6 +1255,53 @@ assert all(["pactl", "set-sink-input-volume", one, "12%"] in duck_cmds for one i
 assert not any(len(c) > 2 and c[2] in ("43", "1001") for c in duck_cmds)
 ducker.stop()
 assert ["pactl", "set-sink-input-volume", "999", "100%", "80%"] in duck_cmds
+
+# A translated sink header would let the other sink's headphone icon leak into the speaker block.
+locale_bin = tmp / "locale-pactl-bin"
+locale_bin.mkdir()
+locale_pactl_log = tmp / "locale-pactl.log"
+locale_pactl = locale_bin / "pactl"
+locale_pactl.write_text(f"""#!/bin/bash
+printf '%s|%s\\n' "$LC_ALL" "$*" >> "{locale_pactl_log}"
+case "$*" in
+  get-default-sink) echo bluez_output.AA_BB ;;
+  "list sinks")
+    header=Ziel
+    [[ $LC_ALL == "C" ]] && header=Sink
+    echo "$header #1
+Name: bluez_output.AA_BB
+device.icon_name = audio-speakers
+$header #2
+Name: other
+device.icon_name = audio-headphones" ;;
+  "list sink-inputs")
+    [[ $LC_ALL == "C" ]] || exit 1
+    echo '{sample_si}'
+    if grep -qx 'C|subscribe' "{locale_pactl_log}"; then
+      echo 'Sink Input #1003
+  Volume: mono: 65536 / 100% / 0.00 dB
+  application.name = "Music"'
+    fi ;;
+  subscribe)
+    [[ $LC_ALL == "C" ]] && echo "Event 'new' on sink-input #1003" ;;
+esac
+""")
+locale_pactl.chmod(0o755)
+with patch.dict(os.environ, PATH=f"{locale_bin}:{os.environ['PATH']}", LC_ALL="de_DE.UTF-8"):
+  assert is_headphone_output() is False
+  locale_ducker = AudioDucker()
+  try:
+    assert locale_ducker.start() == 2
+    # Let the finite subscription finish before stop() can terminate it.
+    locale_ducker._sub_thread.join(timeout=5)
+    assert not locale_ducker._sub_thread.is_alive()
+  finally:
+    locale_ducker.stop()
+locale_lines = locale_pactl_log.read_text().splitlines()
+assert "C|list sinks" in locale_lines, locale_lines
+assert "C|list sink-inputs" in locale_lines, locale_lines
+assert "C|subscribe" in locale_lines, locale_lines
+assert "C|set-sink-input-volume 1003 12%" in locale_lines, locale_lines
 
 # --- Voice preset persistence (woman / man) ---
 old_xdg_cfg = os.environ.get("XDG_CONFIG_HOME")
