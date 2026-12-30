@@ -33,7 +33,9 @@ function normalizeEntry(value) {
 function entryKey(entry) {
   if (!entry) return ""
   if (entry.type === "image") return "image:" + String(entry.path || "")
-  return "text:" + String(entry.text || "")
+  var text = String(entry.text || "")
+  if (text.length > displayTextLimit) text = text.slice(0, displayTextLimit)
+  return "text:" + text
 }
 
 function parseHistory(raw) {
@@ -88,6 +90,15 @@ function removeEntryAt(history, index) {
   var next = values.slice()
   next.splice(target, 1)
   return next
+}
+
+function removeEntries(history, keys) {
+  var values = Array.isArray(history) ? history : []
+  var targets = Array.isArray(keys) ? keys : []
+  if (targets.length === 0) return values.slice()
+  var wanted = {}
+  for (var i = 0; i < targets.length; i++) wanted[String(targets[i])] = true
+  return values.filter(function(entry) { return !wanted[entryKey(entry)] })
 }
 
 function clearHistory() {
@@ -260,6 +271,7 @@ if (typeof module !== "undefined") {
     parseHistory: parseHistory,
     addEntry: addEntry,
     removeEntryAt: removeEntryAt,
+    removeEntries: removeEntries,
     clearHistory: clearHistory,
     removedImageEntries: removedImageEntries,
     searchableText: searchableText,
