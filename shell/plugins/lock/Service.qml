@@ -7,6 +7,7 @@ import qs.Commons
 import qs.Commons as Commons
 import "ClockFormat.js" as ClockFormat
 import "FingerprintModel.js" as FingerprintModel
+import "PamNotice.js" as PamNotice
 
 Item {
   id: root
@@ -72,6 +73,9 @@ Item {
   property string enteredPassword: ""
   property string pendingPassword: ""
   property string failureMessage: ""
+  // PAM messages that asked for no response during the current attempt: the
+  // lockout notice pam_faillock prints before the password prompt.
+  property string pamNotice: ""
   property int failedAttempts: 0
   property string backgroundPath: ""
   property string videoPosterPath: ""
@@ -226,6 +230,7 @@ Item {
     enteredPassword = ""
     pendingPassword = ""
     failureMessage = ""
+    pamNotice = ""
     failedAttempts = 0
     authenticatingPassword = false
     fingerprintAuthenticating = false
@@ -432,6 +437,7 @@ Item {
     wakeForInput()
     pendingPassword = password
     failureMessage = ""
+    pamNotice = ""
     authenticatingPassword = true
 
     if (!passwordPam.start()) {
@@ -458,7 +464,7 @@ Item {
 
     enteredPassword = ""
     failedAttempts += 1
-    failureMessage = I18n.t("lock.authenticationFailed").arg(I18n.formatNumber(failedAttempts))
+    failureMessage = PamNotice.failureText(pamNotice, I18n.t("lock.authenticationFailed").arg(I18n.formatNumber(failedAttempts)))
     runWake()
   }
 
@@ -732,7 +738,10 @@ Item {
     user: root.userName
 
     onResponseRequiredChanged: root.respondToPasswordPrompt()
-    onPamMessage: root.respondToPasswordPrompt()
+    onPamMessage: {
+      root.pamNotice = PamNotice.append(root.pamNotice, passwordPam.message, passwordPam.responseRequired)
+      root.respondToPasswordPrompt()
+    }
 
     onCompleted: function(result) {
       if (!root.authenticatingPassword) return
