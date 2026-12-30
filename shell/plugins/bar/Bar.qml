@@ -849,12 +849,15 @@ Item {
   }
 
   // Each screen's bar thickness, by screen name: barSize, or more where a notch
-  // floor raises a top bar. Toasts and plugins clear the bar by it; barSize
-  // stays the configured size the widgets are drawn at.
+  // floor raises a top bar, and 0 on a screen bar.monitors leaves without a
+  // bar. Toasts and plugins clear the bar by it; barSize stays the configured
+  // size the widgets are drawn at.
   readonly property var screenBarSizes: {
     var sizes = ({})
     var screens = Quickshell.screens
-    for (var i = 0; i < screens.length; i++) sizes[screens[i].name] = root.thicknessFor(screens[i])
+    var shown = Array.prototype.map.call(root.barScreens, function(screen) { return String(screen.name) })
+    for (var i = 0; i < screens.length; i++)
+      sizes[screens[i].name] = shown.indexOf(String(screens[i].name)) !== -1 ? root.thicknessFor(screens[i]) : 0
     return sizes
   }
 
@@ -904,6 +907,16 @@ Item {
   readonly property var layoutWidgets: BarModel.layoutWidgets(layoutConfig, widgetMemo)
 
   onBarConfigChanged: applyBarConfig()
+
+  // The screens that get a bar: the outputs named in `bar.monitors`, or every
+  // screen when it's unset. A bar is only built where it shows, so its widgets
+  // and their processes don't run on screens without one. When none of the
+  // named outputs is connected (a laptop off its dock), every screen gets the
+  // bar rather than none.
+  readonly property var barScreens: BarModel.screensForMonitors(
+    Quickshell.screens,
+    Util.isPlainObject(barConfig) ? barConfig.monitors : null
+  )
 
   function layoutEntries(region) {
     var serial = barConfigSerial
@@ -1900,7 +1913,7 @@ Item {
   }
 
   Variants {
-    model: Quickshell.screens
+    model: root.barScreens
 
     delegate: Component {
       BarMistPanel {
@@ -1922,7 +1935,7 @@ Item {
 
   Variants {
     id: panels
-    model: Quickshell.screens
+    model: root.barScreens
 
     delegate: Component {
       BarPanel {
@@ -1971,7 +1984,7 @@ Item {
   property real mistLevel: barMist && !barHidden ? 1 : 0
   Behavior on mistLevel { NumberAnimation { duration: root.colorFadeDuration; easing.type: root.colorFadeEasing } }
   function mistDepthFor(screen) {
-    return Math.round(thicknessFor(screen) * 1.5)
+    return BarModel.mistDepthFor(root.screenBarSizes, screen ? screen.name : "", root.barSize)
   }
 
   component BarMistPanel: PanelWindow {
