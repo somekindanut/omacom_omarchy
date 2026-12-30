@@ -169,6 +169,9 @@
   "appearance.screensaver": {
     "label": "Screensaver"
   },
+  "appearance.screensaver.scenes": {
+    "label": "Browse Scenes"
+  },
   "appearance.screensaver.install": {
     "label": "Install"
   },
@@ -1070,6 +1073,9 @@
   "install.editor.emacs": {
     "label": "Emacs"
   },
+  "install.media.ambient": {
+    "label": "Ambient"
+  },
   "install.media.audacity": {
     "label": "Audacity"
   },
@@ -1605,6 +1611,9 @@
   },
   "remove.gaming.vibes": {
     "label": "Game Vibes"
+  },
+  "remove.media.ambient": {
+    "label": "Ambient"
   },
   "remove.media.audacity": {
     "label": "Audacity"
