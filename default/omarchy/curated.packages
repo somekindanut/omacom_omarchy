@@ -71,7 +71,7 @@ ollama-vulkan
 omarchy-dictation
 omarchy-dictation-npu
 omarchy-emacs
-once-bin
+once-rootless
 openai-codex
 openai-codex-desktop
 openclaw
