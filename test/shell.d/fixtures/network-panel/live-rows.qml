@@ -38,6 +38,8 @@ ShellRoot {
   property Net home: Net { name: "Home"; known: true; signalStrength: 0.9 }
   property Net cafe: Net { name: "Cafe"; signalStrength: 0.3 }
   property Net guest: Net { name: "Guest"; security: WifiSecurityType.Open; signalStrength: 0.4 }
+  property var nearby: []
+  property Item previousCafeDelegate: null
 
   Item {
     Network.Panel {
@@ -69,6 +71,18 @@ ShellRoot {
     return null
   }
 
+  function viewport() { return panel.testContent.parent.parent.parent }
+
+  function itemVisible(item) {
+    if (!item || !item.visible) return false
+    const top = item.mapToItem(viewport(), 0, 0).y
+    return top >= 0 && top + item.height <= viewport().height
+  }
+
+  function cafeDelegate() {
+    return panel.testNetworkList.itemAtIndex(panel.wifiIndexForSsid("Cafe"))
+  }
+
   function findDescendant(item, match) {
     if (!item) return null
     if (match(item)) return item
@@ -81,7 +95,11 @@ ShellRoot {
   }
 
   // Each step changes something, then the next one checks it after the
-  // deferred rebuild has run.
+  // deferred rebuild has run. A step that returns true runs again: the panel
+  // scrolls after the rebuild, which a slow machine may not have reached yet.
+  property int tries: 0
+  function waitFor(done) { return !done && tries < 20 }
+
   property var steps: [
     function() {
       NetworkMock.wifi.connected = false
@@ -189,11 +207,66 @@ ShellRoot {
       home.connected = true
     },
     function() {
+      // The failure above would show in place of the password field.
+      panel.failureSsid = ""
+      panel.open()
+      panel.testPopup.gap = Math.max(0, panel.testPopup.screenH - 220)
+      for (let i = 0; i < 10; i++)
+        nearby.push(netFixture.createObject(test, {name: "Nearby " + i}))
+      cafe.known = true
+      cafe.connected = false
+      NetworkMock.wifi.networks = { values: [cafe].concat(nearby) }
+    },
+    function() {
+      panel.focusSection = "wifi"
+      panel.cursorActive = true
+      panel.selectedIndex = panel.wifiIndexForSsid("Cafe")
+      panel.testKeys.moveRequested(1, 0)
+    },
+    function() {
+      if (waitFor(itemVisible(cafeDelegate()))) return true
+      check(!panel.testNetworkList.interactive && panel.testNetworkList.height > panel.testPopup.contentHeight, "short display scrolls the panel rather than the Wi-Fi list")
+      check(itemVisible(cafeDelegate()), "keyboard navigation brings the selected Wi-Fi row into view")
+      cafe.known = false
+    },
+    function() {
+      if (waitFor(panel.wifiIndexForSsid("Cafe") === nearby.length && itemVisible(cafeDelegate()))) return true
+      check(panel.wifiIndexForSsid("Cafe") === nearby.length, "scan moves the selected network to the end")
+      check(itemVisible(cafeDelegate()), "selected Wi-Fi row stays in view when a scan moves it")
+      panel.testPopup.scrollToTop()
+      nearby[1].known = true
+    },
+    function() { return waitFor(row("Nearby 1").known) },
+    function() {
+      check(row("Nearby 1").known && viewport().contentY === 0, "a scan respects a manual scroll away from the selection")
+      panel.openPasswordPrompt("Cafe")
+    },
+    function() {
+      const field = findDescendant(cafeDelegate(), item => item.password === true)
+      if (waitFor(itemVisible(field))) return true
+      check(itemVisible(field), "opening the password prompt brings the field into view before a scan")
+      previousCafeDelegate = cafeDelegate()
+      nearby[0].known = true
+    },
+    function() {
+      if (waitFor(cafeDelegate() && cafeDelegate() !== previousCafeDelegate)) return true
+      check(cafeDelegate() && cafeDelegate() !== previousCafeDelegate, "scan replaces the open prompt's delegate")
+    },
+    function() {
+      const field = findDescendant(cafeDelegate(), item => item.password === true)
+      if (waitFor(itemVisible(field))) return true
+      check(itemVisible(field), "the password field stays in view after a scan replaces its row")
+      panel.cancelPasswordPrompt()
+      panel.close()
+      NetworkMock.wifi.networks = { values: [home, cafe, guest] }
+    },
+    function() {
       panel.bandAvailable = ["2.4", "5"]
       panel.bandSelected = "5"
       panel.bandAutoFocused = true
       panel.focusSection = "band"
       panel.cursorActive = true
+      panel.testEnsureContent()
       panel.openPasswordPrompt("Home")
     },
     function() {
@@ -221,10 +294,20 @@ ShellRoot {
   ]
   property int step: 0
 
+  Component { id: netFixture; Net {} }
+
   Timer {
     interval: 100
     running: true
-    repeat: true
-    onTriggered: test.steps[test.step++]()
+    onTriggered: {
+      if (test.steps[test.step]()) {
+        test.tries++
+      } else {
+        test.tries = 0
+        test.step++
+      }
+      // Started again by hand so a late step still leaves the next one its time.
+      if (test.step < test.steps.length) start()
+    }
   }
 }
