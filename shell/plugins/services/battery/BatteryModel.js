@@ -110,6 +110,20 @@ function shouldSaveUsage(savedAt, savedLevel, now, force) {
   return now.at - savedAt >= 300
 }
 
+function batteryInfoAfterRead(current, raw, stale) {
+  if (stale) return current
+  var next = {}
+  var lines = String(raw || "").split("\n")
+  for (var i = 0; i < lines.length; i++) {
+    var idx = lines[i].indexOf("\t")
+    if (idx <= 0) continue
+    next[lines[i].substring(0, idx)] = lines[i].substring(idx + 1).trim()
+  }
+  if (Object.keys(next).length === 0) return current
+  if (!next.limit_state && current.limit_state) next.limit_state = current.limit_state
+  return next
+}
+
 if (typeof module !== "undefined") {
   module.exports = {
     batteryPercentage: batteryPercentage,
@@ -117,6 +131,7 @@ if (typeof module !== "undefined") {
     shouldWarnLowBattery: shouldWarnLowBattery,
     parseActiveProfile: parseActiveProfile,
     profileAfterRead: profileAfterRead,
+    batteryInfoAfterRead: batteryInfoAfterRead,
     shouldRearmChargeLimit: shouldRearmChargeLimit,
     parseUsage: parseUsage,
     recordUsage: recordUsage,
