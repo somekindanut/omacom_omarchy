@@ -1591,6 +1591,7 @@ func (s *Syncer) CmdSync() error {
 		s.cleanupType1Artifacts(ns, wantedConf, wantedImg,
 			[]string{fmt.Sprintf("omarchy-%s-*.conf", ns), fmt.Sprintf("omarchy-%s-*.conf.new", ns)},
 			false, true)
+		s.removeUnusedSplashInitrd()
 	}
 
 	s.syncBootFilesystems()
@@ -1869,6 +1870,9 @@ func (s *Syncer) CmdVerify() error {
 				}
 				if trimmed == wantInitrd {
 					hasInitrd = true
+				}
+				if trimmed == splashInitrdLine && !FileNonEmpty(filepath.Join(s.Boot, splashInitrd)) {
+					failMsg("%s is missing", filepath.Join(s.Boot, splashInitrd))
 				}
 				if !sawSep {
 					fields := strings.Fields(trimmed)
