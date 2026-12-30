@@ -848,7 +848,7 @@ func (a *tpm2App) enrollCore(unlockMode, stageUser string) (rc int) {
 		return 1
 	}
 	metaBefore, err := a.luksMetadata(dev)
-	if err != nil {
+	if err != nil || metaBefore.SeveralPeople() {
 		return 1
 	}
 
@@ -1555,6 +1555,10 @@ func (a *tpm2App) preflight() int {
 	uuid := a.luksUUID(dev)
 	meta, err := a.luksMetadata(dev)
 	if err != nil {
+		return 1
+	}
+	if meta.SeveralPeople() {
+		fmt.Fprintln(a.stderr, "Disk Lock works for one person, and more than one uses this computer.")
 		return 1
 	}
 	fmt.Fprintf(a.stdout, "MODE=enable\nUUID=%s\nBARE_SLOTS=%s\n", uuid, strings.Join(meta.PassphraseSlots(), ","))
