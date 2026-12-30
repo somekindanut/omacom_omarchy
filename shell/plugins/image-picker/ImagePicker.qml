@@ -563,6 +563,16 @@ Item {
     if (!stockThemesProc.running) stockThemesProc.running = true
   }
 
+  function extraThemesCommand(path) {
+    return [
+      "bash", "-c",
+      "if [[ -d $1 ]]; then\n" +
+        "  exec find \"$1\" -mindepth 1 -maxdepth 1 -type d '!' -xtype l -printf '%f\\n'\n" +
+        "fi",
+      "omarchy-theme-list-extra", path
+    ]
+  }
+
   function selectedThemeName() {
     return nameForPath(currentPath())
   }
@@ -617,6 +627,11 @@ Item {
       selectedImage = deleteSelectionPath || currentPath() || currentThemePreview()
       deleteSelectionPath = ""
       awaitingDeleteRefresh = false
+      if (!rows) {
+        themeMode = false
+        opened = false
+        return
+      }
       imageRows = rows
       loadRows(rows, false)
     }
@@ -712,7 +727,7 @@ Item {
   Process {
     id: extraThemesProc
     property bool queued: false
-    command: ["find", root.userThemesPath, "-mindepth", "1", "-maxdepth", "1", "-type", "d", "!", "-xtype", "l", "-printf", "%f\n"]
+    command: root.extraThemesCommand(root.userThemesPath)
     stdout: StdioCollector {
       onStreamFinished: root.extraThemeNames = ImagePickerModel.parseThemeNames(String(text || ""))
     }
@@ -1174,7 +1189,16 @@ Item {
                 anchors.fill: parent
                 enabled: root.layoutSettled
                 cursorShape: Qt.PointingHandCursor
-                onClicked: item.selected ? root.applySelected() : root.select(item.imageIndex)
+                onClicked: {
+                  if (root.removeThemeMode) {
+                    root.select(item.imageIndex)
+                    root.requestDeleteSelectedTheme()
+                  } else if (item.selected) {
+                    root.applySelected()
+                  } else {
+                    root.select(item.imageIndex)
+                  }
+                }
               }
             }
           }
