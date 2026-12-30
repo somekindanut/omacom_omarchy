@@ -150,10 +150,12 @@ DESKTOP_TOOLS = [
 _MARKDOWN_LINK_RE = re.compile(r"\[([^\]]+)\]\([^)]+\)")
 _INLINE_CODE_RE = re.compile(r"`([^`]*)`")
 _URL_RE = re.compile(r"https?://\S+")
-_MARKDOWN_DECOR_RE = re.compile(r"(^|\s)[#>*_~]+|[*_~]+")
+# The first group is no decoration but the sign in "2 * 3" or "RAM >= 8 GB".
+_MARKDOWN_DECOR_RE = re.compile(r"((?<=\d)\*(?=\d)|(?:(?<=[^\s>*] )|(?<=[^\s*]\* )|(?<=[^\s*]\*\* ))(?:\*{1,2}(?=\s)|>{1,2}(?=[\s\d=])))|(?<!\S)[#>*_~]+|[*_~]+")
 _BULLET_RE = re.compile(r"^\s*(?:[-*+]|\d+\.)\s+", re.MULTILINE)
 _HOME_RE = re.compile(r"(?<![^\s\"'(])~/(?=\w)")
 _SPACE_RE = re.compile(r"\s+")
+_BLANKS_RE = re.compile(r"[^\S\n]+")
 _SENTENCE_BREAK_RE = re.compile(r"(?<=[.!?;:])\s+|(?<=[。！？])\s*")
 
 
@@ -164,7 +166,8 @@ def sanitize_spoken_text(text: str) -> str:
   s = _URL_RE.sub("", s)
   s = _BULLET_RE.sub("", s)
   s = _HOME_RE.sub("", s)
-  s = _MARKDOWN_DECOR_RE.sub(" ", s)
+  s = _BLANKS_RE.sub(" ", s)
+  s = _MARKDOWN_DECOR_RE.sub(lambda decor: decor[1] or " ", s)
   return _SPACE_RE.sub(" ", s).strip()
 
 
@@ -232,6 +235,16 @@ class SpokenProseChunker:
         cut = text.rfind(", ", self.min_clause_chars, self.max_clause_chars)
         if cut < 0:
           cut = text.rfind(" ", self.min_clause_chars, self.max_clause_chars)
+          # Each clause loses Markdown separately. Keep a sign with its operands,
+          # even when the next token hasn't arrived yet.
+          while cut > 0:
+            left = text[:cut].rstrip()
+            right = text[cut + 1:].lstrip()
+            ends_with_sign = re.search(r"\S[^\S\n]+(?:\*{1,2}|>{1,2})$", left)
+            starts_with_sign = re.match(r"\*{1,2}(?:\s|$)|>{1,2}(?:[\s\d=]|$)", right)
+            if right and not ends_with_sign and not starts_with_sign:
+              break
+            cut = text.rfind(" ", self.min_clause_chars, len(left))
         if cut > 0:
           cleaned = sanitize_spoken_text(text[:cut])
           if cleaned:
