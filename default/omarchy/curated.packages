@@ -71,7 +71,7 @@ ollama-vulkan
 omarchy-dictation
 omarchy-dictation-npu
 omarchy-emacs
-once-bin
+once-rootless
 openai-codex
 openai-codex-desktop
 openclaw
@@ -188,6 +188,8 @@ retroarch-joypad-autoconfig-git
 cliamp
 libreoffice-fresh
 obsidian
+podman-desktop
+podman-tui
 omacut
 monologue
 omacalc
