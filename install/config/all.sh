@@ -25,4 +25,5 @@ else
   run_logged "$OMARCHY_INSTALL/config/snapper.sh"
   run_logged "$OMARCHY_INSTALL/config/enable-services.sh"
   run_logged "$OMARCHY_INSTALL/config/firewall.sh"
+  run_logged "$OMARCHY_INSTALL/config/usb-lock.sh"
 fi
