@@ -1909,7 +1909,7 @@ Panel {
       && line.localModel.target !== settingUpLocal
       && !localSettingUp(localModelState(line.localModel))
   })
-  readonly property bool blankSlate: usage.enabledProviders.length === 0 && !anySignedIn && !hasIndexLocalModel
+  readonly property bool blankSlate: usage.enabledProviders.length === 0 && usage.hasRouterStats === false && !anySignedIn && !hasIndexLocalModel
   readonly property bool indexShown: addStage === "" && !blankSlate
   // Choosing a provider: asked for with the +, or simply what the panel is
   // while nothing is set up. It's derived rather than switched into, so
@@ -2027,6 +2027,7 @@ Panel {
   Main {
     id: usage
     settings: root.settings
+    panelVisible: panel.visible
     localModelLines: root.localModelLines
     localDefaultTarget: root.localDefaultTarget
   }
@@ -2324,6 +2325,14 @@ Panel {
               provider: modelData
               providerIndex: index
             }
+          }
+
+          LocalStatistics {
+            visible: root.indexShown && !!provider
+            width: column.width
+            provider: usage.routerStats
+            color: root.foreground
+            font.family: root.fontFamily
           }
 
           // ---------- Vibe Studios ----------
