@@ -859,6 +859,8 @@
   "dock.backgroundAuto": "Auto",
   "dock.backgroundClear": "Clear",
   "dock.backgroundGlassy": "Glassy",
+  "dock.align": "Alignment",
+  "dock.alignCenter": "Center",
   "voice.confirmDirectory": "In %1",
   "vm.title": "Omamox",
   "vm.openApp": "Open Omamox (O)",
