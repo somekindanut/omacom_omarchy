@@ -3153,6 +3153,7 @@ Panel {
         PanelToolTip {
           visible: accountNameMouse.containsMouse && !!section.account && section.accountName !== ""
           text: section.accountName
+          translate: false
         }
       }
 
@@ -3212,6 +3213,7 @@ Panel {
         PanelToolTip {
           visible: planHover.hovered && sectionPlan.visible && section.accountName !== ""
           text: section.accountName
+          translate: false
         }
       }
 
