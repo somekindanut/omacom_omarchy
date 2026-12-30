@@ -1197,6 +1197,7 @@ Item {
   }
 
   function selectFromPointer(index, item, mouse) {
+    if (resultList.moving || resultList.dragging) return
     if (!pointerGate.moved(item, mouse)) return
     if (!root.rowSelectable(index)) return
     root.cursorActive = true
@@ -1744,6 +1745,7 @@ Item {
             }
             model: displayModel
             clip: true
+            cacheBuffer: 2400
             spacing: root.rowSpacing
             boundsBehavior: Flickable.StopAtBounds
 
