@@ -773,6 +773,7 @@ Item {
   }
 
   function rebuildDisplay() {
+    if (!pointerGate.initialSampleAllowed) root.disarmPointer()
     if (root.dmenuActive) {
       root.rebuildDmenuDisplay()
       return
@@ -860,6 +861,7 @@ Item {
   // hidden row peeking past the cursor in the direction of travel.
   function revealCursor() {
     if (displayModel.count === 0) return
+    if (!pointerGate.initialSampleAllowed) root.disarmPointer()
     resultList.positionViewAtIndex(root.selectedIndex, ListView.Contain)
 
     var item = resultList.itemAtIndex(root.selectedIndex)
@@ -1185,7 +1187,8 @@ Item {
   }
 
   function disarmPointer() {
-    pointerGate.reset()
+    pointerGate.disarmFor(250)
+    pointerCooldownTakeover.restart()
   }
 
   function selectUnderPointer(point) {
@@ -1197,6 +1200,9 @@ Item {
   }
 
   function selectFromPointer(index, item, mouse) {
+    root.pendingPointerIndex = index
+    root.pendingPointerItem = item
+    root.pendingPointerMouse = mouse
     if (!pointerGate.moved(item, mouse)) return
     if (!root.rowSelectable(index)) return
     root.cursorActive = true
@@ -1352,6 +1358,21 @@ Item {
   PointerMoveGate {
     id: pointerGate
     referenceItem: card
+  }
+
+  property var pendingPointerItem: null
+  property var pendingPointerMouse: null
+  property int pendingPointerIndex: -1
+
+  Timer {
+    id: pointerCooldownTakeover
+    interval: 250
+    repeat: false
+    onTriggered: {
+      pointerGate.cooldownUntil = 0
+      if (root.pendingPointerIndex >= 0 && pointerGate.movedDuringCooldown)
+        root.selectFromPointer(root.pendingPointerIndex, root.pendingPointerItem, root.pendingPointerMouse)
+    }
   }
 
   Connections {
