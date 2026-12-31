@@ -1,9 +1,20 @@
 #!/bin/bash
 
 # omarchy:summary=Check the update log for known failure conditions
-# omarchy:args=[start byte]
+# omarchy:args=[--fail-only|--assume-failed] [start byte]
 
-update_log="/tmp/omarchy-update.log"
+fail_only=0
+assume_failed=0
+while [[ ${1:-} == --* ]]; do
+  case "$1" in
+    --fail-only) fail_only=1; shift ;;
+    --assume-failed) assume_failed=1; shift ;;
+    --) shift; break ;;
+    *) break ;;
+  esac
+done
+
+update_log="${OMARCHY_UPDATE_LOG_PATH:-/tmp/omarchy-update.log}"
 
 # Read only what the update logged, from the offset it passes: a channel switch
 # logs its own package transactions ahead of the update's.
@@ -12,26 +23,477 @@ log_start=${1:-0}
 # A log replaced mid-update is shorter than the offset: read all of it.
 (( log_start <= $(stat -c %s "$update_log" 2>/dev/null || echo 0) )) || log_start=0
 update_output() {
+  [[ -f $update_log ]] || return 0
   tail -c "+$((log_start + 1))" "$update_log"
 }
-
-if [[ -f $update_log ]] && update_output | grep -q '^omarchy-boot-rebuild: pacman install hook failed'; then
-  printf '\e[31m%s\e[0m\n\n' "$(omarchy-i18n update.bootImageRebuildFailed)"
-fi
 
 # limine-mkinitcpio-hook's Apple Silicon hook announces itself on every ARM
 # machine, since pacman prints the description before the hook checks for a Mac,
 # but it only builds an initramfs on one.
+limine_skipped=0
 if omarchy-hw-aarch64-apple; then
   initcpio_hook="Updating linux initcpios"
+  # limine-apple-gate consumes the second hook without building until activation.
+  [[ -e ${OMARCHY_LIMINE_GATE:-/var/lib/omarchy/limine.enabled} && -f ${OMARCHY_LIMINE_DEFAULT:-/etc/default/limine} ]] || limine_skipped=1
 else
-  initcpio_hook="Updating linux initcpios\.\.\."
+  initcpio_hook="Updating linux initcpios..."
+fi
+boot_images_hook="Updating Omarchy boot images..."
+staged_boot_hook="Updating staged systemd-boot images..."
+initcpio_sync_hook="Omarchy initramfs inputs changed; rebuilding boot images..."
+splash_boot_hook="Rebuilding the boot images for the updated boot splash..."
+modules_dir="${OMARCHY_BOOT_MODULES:-/usr/lib/modules}"
+
+# Check for initramfs/boot-image generation failure across every hook invocation
+# and kernel/preset target so one successful build cannot hide a failed one.
+initramfs_state="${XDG_STATE_HOME:-$HOME/.local/state}/omarchy/initramfs-warning"
+system_state_dir="${OMARCHY_SYSTEM_STATE_DIR:-/var/lib/omarchy}"
+system_initramfs_state="$system_state_dir/initramfs-warning"
+
+# Serialize updates to the machine-wide marker. Removals require a matching
+# pre-package stamp so an older clean build cannot clear a newer failure from
+# another admin; additions always merge and advance the marker inode so no
+# unresolved failure is dropped or erased by an overlapping clean run.
+run_shared_initramfs_op() {
+  local expected_stamp=${1:-}
+  local helper='
+    set -euo pipefail
+    state_dir=$1 state_path=$2 expected_stamp=$3
+    mkdir -p "$state_dir"
+    exec 9>"$state_dir/.initramfs-warning.lock"
+    flock 9
+    cur_stamp="missing"
+    declare -A merged=()
+    if [[ -f $state_path && ! -L $state_path ]]; then
+      cur_stamp=$(stat -c "%y:%i" -- "$state_path" 2>/dev/null || echo "missing")
+      has_named=0
+      while IFS= read -r line; do
+        [[ -n $line ]] || continue
+        merged["$line"]=1
+        has_named=1
+      done <"$state_path"
+      (( has_named )) || merged["*"]=1
+    fi
+    adds=()
+    removes=()
+    while IFS= read -r op; do
+      case "$op" in
+        +*) [[ -n ${op#+} ]] && adds+=("${op#+}") ;;
+        -*) [[ -n ${op#-} ]] && removes+=("${op#-}") ;;
+      esac
+    done
+    changed=0
+    if [[ -z $expected_stamp || $cur_stamp == "$expected_stamp" ]]; then
+      for target in "${removes[@]}"; do
+        if [[ -n ${merged["$target"]:-} ]]; then
+          unset '\''merged[$target]'\''
+          changed=1
+        fi
+      done
+    fi
+    for target in "${adds[@]}"; do
+      if [[ -z ${merged["$target"]:-} ]]; then
+        merged["$target"]=1
+        changed=1
+      fi
+    done
+    if (( changed || ${#adds[@]} > 0 )); then
+      if (( ${#merged[@]} == 0 )); then
+        rm -f "$state_path"
+      else
+        tmp=$(mktemp "$state_dir/.initramfs-warning.XXXXXX")
+        printf "%s\n" "${!merged[@]}" | sort >"$tmp"
+        chmod 0644 "$tmp"
+        mv -f "$tmp" "$state_path"
+      fi
+    fi
+  '
+  if [[ -n ${OMARCHY_SYSTEM_STATE_DIR:-} ]]; then
+    bash -c "$helper" _ "$system_state_dir" "$system_initramfs_state" "$expected_stamp" 2>/dev/null
+  elif [[ ${OMARCHY_UPDATE_LOGGED:-} == "1" ]]; then
+    sudo -n bash -c "$helper" _ "$system_state_dir" "$system_initramfs_state" "$expected_stamp" 2>/dev/null
+  else
+    return 1
+  fi
+}
+
+mapfile -t scan_lines < <(
+  update_output | awk \
+    -v hook_str="$initcpio_hook" \
+    -v boot_hook_str="$boot_images_hook" \
+    -v staged_hook_str="$staged_boot_hook" \
+    -v sync_hook_str="$initcpio_sync_hook" \
+    -v splash_hook_str="$splash_boot_hook" \
+    -v limine_skipped="$limine_skipped" \
+    -v modules_dir="$modules_dir" '
+    function kver_to_target(kver,    path, pkg) {
+      path = modules_dir "/" kver "/pkgbase"
+      if ((getline pkg < path) > 0) {
+        close(path)
+        gsub(/[[:space:]]+$/, "", pkg)
+        if (pkg != "") return pkg
+      }
+      close(path)
+      return kver
+    }
+    function close_hook(    t) {
+      if (!in_hook) return
+      in_hook = 0
+      if ((skipped || optional_noop) && builds == 0 && successes == 0 && !hook_failed && !boot_hook_failed) return
+      if (successes == 0 || successes < builds) {
+        hook_failed = 1
+        for (t in h_builds) {
+          if (h_ok[t] < h_builds[t]) h_fail[t] = 1
+        }
+        if (builds == 0) hook_unscoped_fail = 1
+      }
+      if (hook_failed || boot_hook_failed) {
+        if (hook_failed) failed = 1
+        any_named_fail = 0
+        for (t in h_fail) {
+          failed_targets[target_prefix t] = 1
+          any_named_fail = 1
+        }
+        # A post-mkinitcpio boot-sync failure (successes > 0) or an unnamed failure
+        # cannot be scoped to one kernel, whereas a hook where mkinitcpio failed
+        # for named kernel(s) and built nothing never ran omarchy-boot-sync.
+        if (hook_unscoped_fail || !any_named_fail || (boot_hook_failed && successes > 0)) {
+          failed_targets[target_prefix "*"] = 1
+        }
+      }
+      if (!hook_unscoped_fail && !boot_hook_failed) {
+        for (t in h_builds) {
+          if (h_ok[t] >= h_builds[t] && !(t in h_fail)) {
+            succeeded_targets[target_prefix t] = 1
+            if (is_both_loaders) succeeded_targets["staged:" t] = 1
+          }
+        }
+      }
+    }
+    {
+      gsub(/\r/, "")
+      gsub(/\033\][^\007\033]*(\007|\033\\)/, "")
+      gsub(/\033\[[0-9;?]*[ -\/]*[@-~]/, "")
+      if (index($0, hook_str) > 0 || index($0, boot_hook_str) > 0 || index($0, staged_hook_str) > 0 || index($0, sync_hook_str) > 0 || index($0, splash_hook_str) > 0) {
+        close_hook()
+        is_boot_images = (index($0, boot_hook_str) > 0 || index($0, staged_hook_str) > 0 || index($0, sync_hook_str) > 0 || index($0, splash_hook_str) > 0)
+        is_sync = index($0, sync_hook_str) > 0
+        is_both_loaders = (is_sync || index($0, splash_hook_str) > 0)
+        target_prefix = (index($0, staged_hook_str) > 0 ? "staged:" : "")
+        optional_noop = (index($0, splash_hook_str) > 0)
+        skipped = !is_boot_images && limine_skipped && apple_hook && index($0, "Updating linux initcpios...")
+        apple_hook = index($0, "Updating linux initcpios under /boot (Apple Silicon)")
+        hooks++
+        in_hook = 1
+        preset_pending = 0
+        builds = 0
+        successes = 0
+        hook_failed = 0
+        boot_hook_failed = 0
+        hook_unscoped_fail = 0
+        cur_target = ""
+        delete h_builds
+        delete h_ok
+        delete h_fail
+        next
+      }
+      if ($0 ~ /^omarchy-boot-(rebuild: pacman install|sync-initcpio: pacman) hook failed/) {
+        boot_rebuild_seen = 1
+        if (in_hook) {
+          # The settings hook reports a failed rebuild again from its EXIT trap.
+          if (is_sync && /^omarchy-boot-rebuild:/) sync_exit_line = NR + 1
+          boot_hook_failed = 1
+          close_hook()
+        } else if (NR != sync_exit_line || !/^omarchy-boot-sync-initcpio:/) {
+          failed_targets["*"] = 1
+        }
+        next
+      }
+      if (!in_hook) next
+      if ($0 ~ /^(\([[:space:]]*[0-9]+\/[[:space:]]*[0-9]+\)|:: )/) {
+        close_hook()
+        next
+      }
+      if ($0 ~ /Building image from preset:/) {
+        preset_pending = 1
+        builds++
+        cur_target = ""
+        line = $0
+        sub(/^.*Building image from preset:[[:space:]]*/, "", line)
+        sub(/:.*$/, "", line)
+        sub(/^.*\//, "", line)
+        sub(/\.preset$/, "", line)
+        gsub(/[[:space:]]+$/, "", line)
+        if (line != "") {
+          cur_target = line
+          h_builds[cur_target]++
+        }
+      } else if ($0 ~ /Starting build:/) {
+        # A preset announces the same build before mkinitcpio prints its kernel version.
+        if (preset_pending) {
+          preset_pending = 0
+          next
+        }
+        builds++
+        cur_target = ""
+        line = $0
+        sub(/^.*Starting build:[[:space:]]*'\''?/, "", line)
+        sub(/'\''.*$/, "", line)
+        gsub(/[[:space:]]+$/, "", line)
+        if (line != "") {
+          cur_target = kver_to_target(line)
+          h_builds[cur_target]++
+        }
+      } else if ($0 ~ /Using the pre-built initramfs .* for kernel /) {
+        builds++
+        successes++
+        line = $0
+        sub(/^.*for kernel[[:space:]]+/, "", line)
+        sub(/[[:space:]].*$/, "", line)
+        cur_target = line
+        if (cur_target != "") {
+          h_builds[cur_target]++
+          h_ok[cur_target]++
+        }
+      } else if ($0 ~ /(Initcpio image generation successful|Image generation successful)/) {
+        preset_pending = 0
+        successes++
+        if (cur_target != "") h_ok[cur_target]++
+      } else if ($0 ~ /mkinitcpio failed for kernel /) {
+        hook_failed = 1
+        line = $0
+        sub(/^.*mkinitcpio failed for kernel[[:space:]]+/, "", line)
+        sub(/[,[:space:]].*$/, "", line)
+        if (line != "") h_fail[kver_to_target(line)] = 1
+        else hook_unscoped_fail = 1
+      } else if ($0 ~ /(error: command failed to execute correctly|Boot hook .* failed)/) {
+        hook_failed = 1
+        hook_unscoped_fail = 1
+      } else if ($0 ~ /(Image generation FAILED|ERROR:.*mkinitcpio|==> ERROR:)/) {
+        hook_failed = 1
+        if (cur_target != "") h_fail[cur_target] = 1
+        else hook_unscoped_fail = 1
+      }
+    }
+    END {
+      close_hook()
+      if (hooks == 0) {
+        print "none"
+      } else if (failed) {
+        print "failed"
+      } else {
+        print "ok"
+      }
+      flist = ""
+      for (t in failed_targets) flist = (flist == "" ? t : flist " " t)
+      print flist
+      slist = ""
+      for (t in succeeded_targets) {
+        if (!(t in failed_targets)) slist = (slist == "" ? t : slist " " t)
+      }
+      print slist
+      print (boot_rebuild_seen ? 1 : 0)
+    }
+  '
+)
+
+initramfs_result="${scan_lines[0]:-none}"
+read -r -a failed_targets <<<"${scan_lines[1]:-}"
+read -r -a succeeded_targets <<<"${scan_lines[2]:-}"
+boot_rebuild_failed="${scan_lines[3]:-0}"
+
+trial_hook="${OMARCHY_BOOT_TRIAL_HOOK:-${PACMAN_HOOKS_DIR:-/etc/pacman.d/hooks}/95-omarchy-boot-trial.hook}"
+trial_active=0
+[[ ! -e $trial_hook ]] || trial_active=1
+
+if (( assume_failed )); then
+  initramfs_result="failed"
+  failed_targets+=("*")
+  (( !trial_active )) || failed_targets+=("staged:*")
+  succeeded_targets=()
 fi
 
-# Check for initramfs generation failure
-if update_output | grep -q "$initcpio_hook"; then
-  if ! update_output | grep -q "Initcpio image generation successful"; then
-    echo -e '\e[31mError: Initramfs generation may have failed. Review logs before restart.\e[0m'
-    echo
+if (( fail_only )) && [[ $initramfs_result != "failed" ]] && (( !boot_rebuild_failed )); then
+  exit 0
+fi
+
+declare -A shared_targets=()
+if [[ -f $system_initramfs_state && ! -L $system_initramfs_state ]]; then
+  has_named=0
+  while IFS= read -r target; do
+    [[ -n $target ]] || continue
+    shared_targets["$target"]=1
+    has_named=1
+  done <"$system_initramfs_state"
+  (( has_named )) || shared_targets["*"]=1
+fi
+
+declare -A private_targets=()
+if [[ -f $initramfs_state && ! -L $initramfs_state ]]; then
+  has_named=0
+  while IFS= read -r target; do
+    [[ -n $target ]] || continue
+    private_targets["$target"]=1
+    has_named=1
+  done <"$initramfs_state"
+  (( has_named )) || private_targets["*"]=1
+fi
+
+declare -A succeeded_map=()
+declare -A remove_map=()
+for target in "${succeeded_targets[@]}"; do
+  [[ -n $target ]] || continue
+  succeeded_map["$target"]=1
+  remove_map["$target"]=1
+done
+
+# Once a Limine-to-systemd-boot trial has been reverted or finalized, the trial
+# hook is gone so staged:<kernel> warnings are cleared when the active boot hook
+# rebuilds <kernel>.
+if (( !trial_active )); then
+  for target in "${!shared_targets[@]}" "${!private_targets[@]}"; do
+    if [[ $target == staged:* ]]; then
+      base=${target#staged:}
+      if [[ -n ${succeeded_map["$base"]:-} ]]; then
+        remove_map["$target"]=1
+      fi
+    fi
+  done
+fi
+
+declare -A private_unresolved=()
+for target in "${!private_targets[@]}"; do
+  [[ -n ${remove_map["$target"]:-} ]] || private_unresolved["$target"]=1
+done
+
+declare -A all_unresolved=()
+for target in "${!shared_targets[@]}" "${!private_targets[@]}"; do
+  [[ -n ${remove_map["$target"]:-} ]] || all_unresolved["$target"]=1
+done
+
+if [[ $initramfs_result == "ok" ]] && (( !boot_rebuild_failed && ${#all_unresolved[@]} > 0 )); then
+  # A full rebuild also covers an unknown failure or a kernel since removed.
+  # Mirror installed_kernels() in omarchy-boot-rebuild so an unowned module tree
+  # retained by kernel-modules-hook for a removed running kernel does not keep
+  # the reboot warning alive once every installed kernel package has rebuilt.
+  all_pkgs=()
+  owned_pkgs=()
+  for pkgbase_file in "$modules_dir"/*/pkgbase; do
+    [[ -f $pkgbase_file ]] || continue
+    dir=${pkgbase_file%/pkgbase}
+    pkg=$(<"$pkgbase_file")
+    pkg=${pkg%%[[:space:]]*}
+    [[ -n $pkg ]] || continue
+    all_pkgs+=("$pkg")
+    if pacman -Qo -- "$dir/modules.builtin" &>/dev/null; then
+      owned_pkgs+=("$pkg")
+    fi
+  done
+  (( ${#owned_pkgs[@]} )) || owned_pkgs=("${all_pkgs[@]}")
+  all_rebuilt=0
+  all_staged_rebuilt=0
+  if (( ${#owned_pkgs[@]} > 0 )); then
+    all_rebuilt=1
+    all_staged_rebuilt=1
+    for pkg in "${owned_pkgs[@]}"; do
+      [[ -n ${succeeded_map["$pkg"]:-} ]] || all_rebuilt=0
+      [[ -n ${succeeded_map["staged:$pkg"]:-} ]] || all_staged_rebuilt=0
+    done
+  fi
+  if (( all_rebuilt || all_staged_rebuilt )); then
+    for target in "${!all_unresolved[@]}"; do
+      if [[ $target == staged:* ]]; then
+        base=${target#staged:}
+        if (( all_staged_rebuilt || (!trial_active && all_rebuilt) )) && [[ $base == "*" || ! -f /etc/mkinitcpio.d/$base.preset ]]; then
+          remove_map["$target"]=1
+          unset 'private_unresolved[$target]'
+          unset 'all_unresolved[$target]'
+        fi
+      elif (( all_rebuilt )) && [[ $target == "*" || ! -f /etc/mkinitcpio.d/$target.preset ]]; then
+        remove_map["$target"]=1
+        unset 'private_unresolved[$target]'
+        unset 'all_unresolved[$target]'
+      fi
+    done
+  fi
+fi
+
+if [[ $initramfs_result == "failed" || $initramfs_result == "ok" ]] || (( boot_rebuild_failed )); then
+  declare -A add_map=()
+  for target in "${!private_unresolved[@]}"; do
+    add_map["$target"]=1
+  done
+  if [[ $initramfs_result == "failed" ]] || (( boot_rebuild_failed )); then
+    for target in "${failed_targets[@]}"; do
+      [[ -n $target ]] || continue
+      add_map["$target"]=1
+    done
+    if (( ${#failed_targets[@]} == 0 )); then
+      add_map["*"]=1
+    fi
+  fi
+  if (( fail_only )); then
+    remove_map=()
+  fi
+  for target in "${!add_map[@]}"; do
+    unset 'remove_map[$target]'
+  done
+
+  shared_needs_remove=0
+  for target in "${!remove_map[@]}"; do
+    if [[ -n ${shared_targets["$target"]:-} ]]; then
+      shared_needs_remove=1
+      break
+    fi
+  done
+
+  # Fail closed when a logged updater omits OMARCHY_UPDATE_INITRAMFS_STAMP
+  # (for example an older omarchy-update running across a package upgrade):
+  # never erase a shared warning without a verified pre-package stamp.
+  expected_stamp="${OMARCHY_UPDATE_INITRAMFS_STAMP:-}"
+  if [[ -z $expected_stamp && ${OMARCHY_UPDATE_LOGGED:-} == "1" ]]; then
+    expected_stamp="unmatched"
+    shared_needs_remove=0
+  fi
+
+  # Let the updater renew sudo once. Cleanup and a declined prompt still record a private warning.
+  if [[ ${OMARCHY_UPDATE_CHECK_AUTH:-} == "1" && -z ${OMARCHY_SYSTEM_STATE_DIR:-} ]] &&
+    (( ${#add_map[@]} > 0 || shared_needs_remove )) &&
+    ! sudo -n true </dev/null 2>/dev/null; then
+    exit 75
+  fi
+
+  if (( boot_rebuild_failed )); then
+    printf '\e[31m%s\e[0m\n\n' "$(omarchy-i18n update.bootImageRebuildFailed)"
+  fi
+
+  if (( ${#add_map[@]} > 0 || shared_needs_remove )); then
+    if {
+      for target in "${!add_map[@]}"; do
+        printf '+%s\n' "$target"
+      done
+      for target in "${!remove_map[@]}"; do
+        printf -- '-%s\n' "$target"
+      done
+    } | run_shared_initramfs_op "$expected_stamp"; then
+      rm -f "$initramfs_state" 2>/dev/null || true
+    elif (( ${#add_map[@]} > 0 )); then
+      mkdir -p -m 700 "${initramfs_state%/*}" 2>/dev/null || true
+      if [[ ! -L $initramfs_state ]]; then
+        printf '%s\n' "${!add_map[@]}" | sort >"$initramfs_state" 2>/dev/null || true
+      fi
+    else
+      rm -f "$initramfs_state" 2>/dev/null || true
+    fi
+  else
+    rm -f "$initramfs_state" 2>/dev/null || true
+  fi
+
+  if [[ $initramfs_result == "failed" ]] || (( boot_rebuild_failed )); then
+    [[ -z ${OMARCHY_UPDATE_EVENTS_FILE:-} ]] || printf '%s\n' "warn=initramfs" >>"$OMARCHY_UPDATE_EVENTS_FILE" 2>/dev/null || true
+    if [[ $initramfs_result == "failed" ]]; then
+      echo -e '\e[31mError: Initramfs generation may have failed. Review logs before restart.\e[0m'
+      echo
+    fi
   fi
 fi
