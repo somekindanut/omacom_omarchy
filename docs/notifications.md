@@ -1,13 +1,13 @@
 # Notifications
 
-The shell is the notification daemon: `shell/plugins/notifications/Service.qml` hosts a Quickshell `NotificationServer` that claims `org.freedesktop.Notifications` on the session bus, so anything that speaks the freedesktop protocol (notify-send, libnotify apps, Chromium web apps) is drawn as a card in a deck at the top-right corner. The end-user view is in `manual/12-notices.md`.
+The shell is the notification daemon: `shell/plugins/notifications/Service.qml` hosts a Quickshell `NotificationServer` that claims `org.freedesktop.Notifications` on the session bus, so anything that speaks the freedesktop protocol (notify-send, libnotify apps, Chromium web apps) is drawn as a card in a deck at the top-right corner, or the corner `notifications.position` in `shell.json` names, which a [theme](theming.md) can set. The end-user view is in `manual/12-notices.md`.
 
 ## Files
 
 | File | Role |
 |---|---|
 | `Service.qml` | The daemon: admission, quiet rules, the scene clock, click routing, IPC, one layer surface per output |
-| `ClearButton.qml` | The buttons above the deck that clear a batch of cards |
+| `ClearButton.qml` | The buttons beside the deck that clear a batch of cards |
 | `Toast.qml`, `DeedButton.qml` | One card and its buttons; a card is positioned by the service and animates nothing itself |
 | `Store.js` | Notification snapshots, normalisation, what a stored row keeps, the stored file formats, restore |
 | `Markup.js` | Safe body markup, source lifting (`web:app.slack.com`), one-line previews |
@@ -25,7 +25,7 @@ Each notification gets its own key (`n…`); the sender's id names a slot that `
 
 A collapsed deck draws its cards at the front card's height; hovering opens it. While the pointer is on an open deck, new cards are held back for at most 30 seconds. All positions, scales, opacities and heights come from one clock (`Service.at()`): a change snapshots the current state, recomputes the layout, and starts one move for every card. A leaving card keeps its model row until that move finishes.
 
-From the third card, clear buttons sit above the deck, which moves down by `clearAllRoom`. The one in the corner clears `visibleKeys` (`Layout.readable`: fronts of closed decks and cards of the open one that fit whole on the screen), so clicking it repeatedly never clears a card unseen; it reads "Clear all" when that is every card. The second, for all `shownKeys`, is there only while some are out of sight. Neither touches held cards. While the pointer is on a button, an open deck stays open and new cards wait, and they wait for half a second after a click, so a double click never lands on one. `dismissAll` still clears everything, held cards included.
+From the third card, clear buttons sit between the deck and the screen edge it hangs from (above it, or below it in a bottom corner), and the deck moves over by `clearAllRoom`. The one in the corner clears `visibleKeys` (`Layout.readable`: fronts of closed decks and cards of the open one that fit whole on the screen), so clicking it repeatedly never clears a card unseen; it reads "Clear all" when that is every card. The second, for all `shownKeys`, is there only while some are out of sight. Neither touches held cards. While the pointer is on a button, an open deck stays open and new cards wait, and they wait for half a second after a click, so a double click never lands on one. `dismissAll` still clears everything, held cards included.
 
 Live `Notification` objects are kept in a plain JS map (`refs`), never a ListModel role, which would dangle once the server destroys the object. At most 100 are live.
 
@@ -88,7 +88,7 @@ Three kinds of notification get through Do Not Disturb and fullscreen silencing:
 - urgency critical *and* `app_name` = `notify-send`: bare-CLI emergency alerts. Critical alone is not enough, because chat apps use it to force visibility under their own app name.
 - a detected verification code: it was asked for a moment ago and expires in minutes.
 
-Silenced notifications are recorded in history, so `showHistory` can put them back on screen. Ephemeral ones (the `transient` hint, or `app_name` `notify-send`/`omarchy-action`) are dropped.
+Silenced notifications are recorded in history, so `showHistory` can put them back on screen. One with a default action that expired or was held back stays open at its sender while it is among the six a replay shows, so clicking the replayed card still runs that action. Resident and progress notifications are not kept open. After a shell restart that link is gone, and the click only finds a window. Ephemeral ones (the `transient` hint, or `app_name` `notify-send`/`omarchy-action`) are dropped.
 
 ## Appearance
 

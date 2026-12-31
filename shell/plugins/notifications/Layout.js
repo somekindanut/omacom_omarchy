@@ -13,19 +13,22 @@ function groupKeyFor(row) {
 }
 
 // The cards that can be read as things stand: the front of each closed deck and
-// every card of the open one, as far as they fit whole in `room`. The first
-// card counts even when it alone is taller than that.
-function readable(layout, openDeck, room) {
-  var out = []
+// every card of the open one, as far as they fit whole in `room`. That is
+// measured from the deck's top, or from its bottom when it stands on the bottom
+// of the screen. The card nearest that edge counts even when it is too tall.
+function readable(layout, openDeck, room, fromBottom) {
+  var out = [], nearest = ""
   for (var i = 0; i < layout.decks.length; i++) {
     var deck = layout.decks[i]
     var count = deck.key === openDeck ? deck.rows.length : 1
     for (var r = 0; r < count; r++) {
-      var place = layout.placements[deck.rows[r].key]
-      if (out.length === 0 || place.y + place.height <= room) out.push(deck.rows[r].key)
+      var key = deck.rows[r].key
+      var place = layout.placements[key]
+      if (fromBottom || !nearest) nearest = key
+      if ((fromBottom ? layout.height - place.y : place.y + place.height) <= room) out.push(key)
     }
   }
-  return out
+  return out.length || !nearest ? out : [nearest]
 }
 
 // Rows are newest-first. Returns:

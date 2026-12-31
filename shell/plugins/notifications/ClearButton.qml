@@ -1,5 +1,5 @@
-// Dismisses a batch of notifications, and says how many. It sits above the
-// deck, not below it: a long deck runs off the bottom of the screen.
+// Dismisses a batch of notifications, and says how many. It sits between the
+// deck and the screen edge it hangs from: a long deck runs off the other one.
 
 import QtQuick
 import qs.Commons
@@ -12,7 +12,7 @@ Item {
   property string label: ""             // translated, with %1 for the count
   property int count: 0
   property bool shown: false
-  // What the deck moves down by to make room, the gap included.
+  // What the deck moves over by to make room, the gap included.
   property real gap: 0
   readonly property real room: shown ? height + gap : 0
   readonly property bool hovered: area.containsMouse
@@ -37,9 +37,11 @@ Item {
 
   BorderSurface {
     id: plate
+    shadowSection: "notifications"
     anchors.fill: parent
     radius: Style.cornerRadius
     color: Commons.Color.notifications.background
+    texture: Border.texture("notifications")
     borderSpec: Border.surfaceSpec("notifications", "border", Commons.Color.notifications.border,
                                    Math.max(1, Style.space(2)))
   }

@@ -1,12 +1,12 @@
 # Notifications & Notices
 
-Notifications from apps and from Omarchy itself land in the top-right corner of the focused display. Notices are notifications you ask for with a hotkey: the date and time, battery status, and current weather.
+Notifications from apps and from Omarchy itself land in the top-right corner of the focused display, unless your theme puts them in another. Notices are notifications you ask for with a hotkey: the date and time, battery status, and current weather.
 
 ## Notifications
 
 Notifications from the same app or site stack into a deck, so a chatty Slack channel doesn't push your build failure off the screen. Hover a deck to fan it out; nothing new slides in under your pointer while you're reading. Click a card to jump to where it came from. Right-click, middle-click, or hit the ✕ to dismiss it.
 
-With three or more notifications up, _Clear all_ appears above them. When some are out of sight, tucked into a stack or past the bottom of the screen, _Clear visible_ takes its place in the corner: it clears only what you can read and brings up the next ones, while _Clear all_ moves beside it.
+With three or more notifications up, _Clear all_ appears above them, or below them if your theme puts notifications at the bottom. When some are out of sight, tucked into a stack or past the edge of the screen, _Clear visible_ takes its place in the corner: it clears only what you can read and brings up the next ones, while _Clear all_ moves beside it.
 
 Cards offer what they carry: _Copy code_ for verification codes (kept out of [clipboard history](11-unified-clipboard-history.md) and cleared after a minute), plus any buttons the app provides. Links in a notification's text open when clicked.
 
